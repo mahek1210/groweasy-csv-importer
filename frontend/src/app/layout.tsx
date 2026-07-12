@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { Inter, Space_Grotesk, JetBrains_Mono } from "next/font/google";
-import Script from "next/script";
 import "./globals.css";
 
 const inter = Inter({
@@ -25,18 +24,6 @@ export const metadata: Metadata = {
   description: "AI-powered CSV to CRM lead importer for GrowEasy",
 };
 
-// Runs before paint to avoid a light->dark flash for users with a saved preference.
-const themeInitScript = `
-(function () {
-  try {
-    var stored = localStorage.getItem('groweasy-theme');
-    var prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-    var isDark = stored ? stored === 'dark' : prefersDark;
-    if (isDark) document.documentElement.classList.add('dark');
-  } catch (e) {}
-})();
-`;
-
 export default function RootLayout({
   children,
 }: Readonly<{
@@ -48,12 +35,9 @@ export default function RootLayout({
       className={`${inter.variable} ${spaceGrotesk.variable} ${jetbrainsMono.variable} h-full antialiased`}
       suppressHydrationWarning
     >
-      <body className="min-h-full flex flex-col">
-        <Script id="theme-init" strategy="beforeInteractive">
-          {themeInitScript}
-        </Script>
-        {children}
-      </body>
+      {/* No theme-init script: the app always opens in light mode. Dark mode is
+          opt-in per session via the toggle, never restored on load. */}
+      <body className="min-h-full flex flex-col">{children}</body>
     </html>
   );
 }

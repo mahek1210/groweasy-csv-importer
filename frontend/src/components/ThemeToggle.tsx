@@ -1,27 +1,18 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Moon, Sun } from "lucide-react";
 
 export default function ThemeToggle() {
-  // Start in sync with the server-rendered markup (always "light") to avoid a
-  // hydration mismatch, then correct from the actual DOM class right after mount
-  // (the beforeInteractive theme-init script may have already applied "dark").
+  // The app always opens light (no theme is restored on load), so starting at
+  // false matches both the server-rendered markup and the real DOM. Dark mode
+  // lasts for the session only — reloading returns to light.
   const [isDark, setIsDark] = useState(false);
-
-  useEffect(() => {
-    setIsDark(document.documentElement.classList.contains("dark"));
-  }, []);
 
   function toggle() {
     const next = !isDark;
     setIsDark(next);
     document.documentElement.classList.toggle("dark", next);
-    try {
-      localStorage.setItem("groweasy-theme", next ? "dark" : "light");
-    } catch {
-      // localStorage unavailable (e.g. privacy mode) — theme just won't persist
-    }
   }
 
   return (
