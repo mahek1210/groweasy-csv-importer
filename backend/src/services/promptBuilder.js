@@ -46,11 +46,14 @@ FIELD RULES (follow strictly):
    "skipped" with a short "reason".
 10. Never invent data that is not present or reasonably inferable from the row. Missing
     fields should be empty strings "", not null, not omitted.
-11. Do not include any field outside the target schema in a record object.
+11. Every record object must include "row_index" — the exact index given for that row —
+    alongside the schema fields. Include no other field beyond the schema + "row_index".
+12. Every input row must appear EXACTLY ONCE in your output: either in "records" OR in
+    "skipped", never in both, and never omitted from both.
 
 OUTPUT FORMAT — respond with ONLY valid JSON (no markdown fences, no commentary), matching:
 {
-  "records": [ { <all schema fields as strings> }, ... ],
+  "records": [ { "row_index": <original index provided>, <all schema fields as strings> }, ... ],
   "skipped": [ { "row_index": <original index provided>, "reason": "<short reason>" }, ... ]
 }`;
 }

@@ -38,6 +38,61 @@ function backoffMs(attempt, err) {
 }
 
 /**
+ * Reconciles a model response against the rows we actually sent.
+ *
+ * Models contradict themselves in practice: returning the same row in BOTH
+ * "records" and "skipped", or importing a row that has no contact details at
+ * all. Trusting the response as-is produced incoherent totals (5 rows in →
+ * 5 imported + 2 skipped) and imported leads that should have been skipped.
+ *
+ * Every row is therefore resolved here, by its original index, into exactly
+ * one bucket — so the totals always add up and the "no email and no mobile ⇒
+ * skip" rule holds no matter what the model claims.
+ */
+function reconcileBatch(batch, rawRecords, rawSkipped) {
+  const byIndex = (list) => {
+    const map = new Map();
+    for (const item of list) {
+      const index = Number(item && item.row_index);
+      if (Number.isInteger(index) && !map.has(index)) map.set(index, item);
+    }
+    return map;
+  };
+
+  const recordFor = byIndex(rawRecords);
+  const skipFor = byIndex(rawSkipped);
+
+  const records = [];
+  const skipped = [];
+  const unaccounted = [];
+
+  for (const { index } of batch) {
+    const raw = recordFor.get(index);
+
+    if (raw) {
+      const record = sanitizeRecord(raw);
+      if (record.email || record.mobile_without_country_code) {
+        records.push(record);
+      } else {
+        // Imported by the model despite having no way to contact the lead.
+        skipped.push({ row_index: index, reason: 'No usable email or mobile number' });
+      }
+      continue;
+    }
+
+    const skip = skipFor.get(index);
+    if (skip) {
+      skipped.push({ row_index: index, reason: String(skip.reason || 'Skipped by AI') });
+      continue;
+    }
+
+    unaccounted.push(index);
+  }
+
+  return { records, skipped, unaccounted };
+}
+
+/**
  * Calls the configured AI provider for a single batch, with retry + backoff.
  * Returns { records, skipped } already parsed from the model's JSON response.
  */
@@ -55,19 +110,21 @@ async function extractBatchWithRetry(batch, batchNumber) {
         throw new Error('AI response missing a valid "records" array');
       }
 
-      const skipped = Array.isArray(parsed.skipped) ? parsed.skipped : [];
-      const accountedFor = parsed.records.length + skipped.length;
-      if (accountedFor < batch.length) {
+      const rawSkipped = Array.isArray(parsed.skipped) ? parsed.skipped : [];
+      const { records, skipped, unaccounted } = reconcileBatch(batch, parsed.records, rawSkipped);
+
+      if (unaccounted.length > 0) {
         // The model silently dropped rows instead of mapping or skipping
         // them (seen in practice with smaller/overloaded free models). Treat
         // this like any other failure so it retries/eventually reports the
         // batch as skipped, rather than losing rows with no trace.
         throw new Error(
-          `AI response only accounted for ${accountedFor}/${batch.length} rows (some were silently dropped)`
+          `AI response did not account for ${unaccounted.length}/${batch.length} rows ` +
+            `(missing row_index: ${unaccounted.join(', ')})`
         );
       }
 
-      return { records: parsed.records, skipped };
+      return { records, skipped };
     } catch (err) {
       lastError = err;
       const isLastAttempt = attempt === config.aiMaxRetries;
@@ -117,7 +174,7 @@ async function extractCrmRecords(rows) {
     results.forEach((result, idx) => {
       const batch = slice[idx];
       if (result.status === 'fulfilled') {
-        result.value.records.forEach((rec) => allRecords.push(sanitizeRecord(rec)));
+        result.value.records.forEach((rec) => allRecords.push(rec));
         result.value.skipped.forEach((s) => allSkipped.push(s));
       } else {
         // Whole batch failed even after retries — report every row in it as skipped.

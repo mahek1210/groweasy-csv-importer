@@ -4,6 +4,27 @@ function mockConfig(overrides) {
   jest.doMock('../config', () => ({ ...realConfig, ...overrides }));
 }
 
+/**
+ * Responds with one importable record per row it was actually sent, echoing
+ * each row's original index back — matching the contract the real prompt asks
+ * for, so reconciliation in the service sees a complete response.
+ */
+function echoingProvider() {
+  return jest.fn((systemPrompt, userPrompt) => {
+    const indexes = [...userPrompt.matchAll(/"row_index":\s*(\d+)/g)].map((m) => Number(m[1]));
+    return Promise.resolve(
+      JSON.stringify({
+        records: indexes.map((i) => ({
+          row_index: i,
+          name: `Row ${i}`,
+          email: `row${i}@example.com`,
+        })),
+        skipped: [],
+      })
+    );
+  });
+}
+
 describe('aiExtraction.service rate-limit and pacing behavior', () => {
   afterEach(() => {
     jest.resetModules();
@@ -12,9 +33,7 @@ describe('aiExtraction.service rate-limit and pacing behavior', () => {
 
   test('pauses between concurrency groups but not after the last group', async () => {
     mockConfig({ aiBatchSize: 1, aiConcurrency: 2, aiBatchDelayMs: 40, aiMaxRetries: 2 });
-    jest.doMock('../providers', () => ({
-      complete: jest.fn().mockResolvedValue(JSON.stringify({ records: [{ name: 'X' }], skipped: [] })),
-    }));
+    jest.doMock('../providers', () => ({ complete: echoingProvider() }));
 
     const { extractCrmRecords } = require('../services/aiExtraction.service');
 
@@ -30,11 +49,7 @@ describe('aiExtraction.service rate-limit and pacing behavior', () => {
 
   test('skips pacing entirely when everything fits in a single group', async () => {
     mockConfig({ aiBatchSize: 10, aiConcurrency: 3, aiBatchDelayMs: 5000, aiMaxRetries: 2 });
-    jest.doMock('../providers', () => ({
-      complete: jest
-        .fn()
-        .mockResolvedValue(JSON.stringify({ records: [{ name: 'X' }, { name: 'Y' }], skipped: [] })),
-    }));
+    jest.doMock('../providers', () => ({ complete: echoingProvider() }));
 
     const { extractCrmRecords } = require('../services/aiExtraction.service');
 
@@ -58,7 +73,12 @@ describe('aiExtraction.service rate-limit and pacing behavior', () => {
         err.retryAfterMs = 60;
         return Promise.reject(err);
       }
-      return Promise.resolve(JSON.stringify({ records: [{ name: 'Recovered' }], skipped: [] }));
+      return Promise.resolve(
+        JSON.stringify({
+          records: [{ row_index: 0, name: 'Recovered', email: 'r@example.com' }],
+          skipped: [],
+        })
+      );
     });
     jest.doMock('../providers', () => ({ complete: completeMock }));
 
@@ -81,7 +101,12 @@ describe('aiExtraction.service rate-limit and pacing behavior', () => {
     const completeMock = jest.fn().mockImplementation(() => {
       attempt += 1;
       if (attempt === 1) return Promise.reject(new Error('transient network error'));
-      return Promise.resolve(JSON.stringify({ records: [{ name: 'Recovered' }], skipped: [] }));
+      return Promise.resolve(
+        JSON.stringify({
+          records: [{ row_index: 0, name: 'Recovered', email: 'r@example.com' }],
+          skipped: [],
+        })
+      );
     });
     jest.doMock('../providers', () => ({ complete: completeMock }));
 

@@ -3,6 +3,7 @@ jest.mock('../providers', () => ({
     JSON.stringify({
       records: [
         {
+          row_index: 0,
           created_at: '2026-05-13 14:20:48',
           name: 'John Doe',
           email: 'john.doe@example.com',
