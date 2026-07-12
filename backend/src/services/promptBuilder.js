@@ -41,9 +41,14 @@ FIELD RULES (follow strictly):
 8. Never introduce raw newlines inside any field value. If a note needs a line break,
    use the literal two characters backslash-n ("\\n") instead of an actual newline, so the
    record can always be safely serialized as a single CSV row.
-9. SKIP a record entirely (do not include it in "records") if it has NEITHER a usable
-   email address NOR a usable mobile number anywhere in the row. Instead include it in
-   "skipped" with a short "reason".
+9. SKIP a record (put it in "skipped", not "records") ONLY when the row has NO usable
+   email AND ALSO NO usable phone number anywhere in it. One contact method is enough
+   to import — a missing email is NOT a reason to skip:
+     - phone but no email  -> IMPORT it (leave "email" as "")
+     - email but no phone  -> IMPORT it (leave the mobile fields as "")
+     - neither one         -> SKIP it
+   Before skipping any row, re-read every column of it and confirm there is genuinely
+   no phone number and no email address present.
 10. Never invent data that is not present or reasonably inferable from the row. Missing
     fields should be empty strings "", not null, not omitted.
 11. Every record object must include "row_index" — the exact index given for that row —
